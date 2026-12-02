@@ -6,13 +6,13 @@
 
 <p align="center">
   A fast, customizable music player for <a href="https://www.navidrome.org/">Navidrome</a> and other Subsonic-compatible servers.<br>
-  One Flutter codebase for Android, Windows and Linux.
+  One Flutter codebase for Android, Windows, Linux and the web.
 </p>
 
 <p align="center">
   <a href="https://github.com/dnrmc/Aux/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/dnrmc/Aux?color=e8582b"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-blue"></a>
-  <img alt="Platforms" src="https://img.shields.io/badge/platforms-Android%20%7C%20Windows%20%7C%20Linux-lightgrey">
+  <img alt="Platforms" src="https://img.shields.io/badge/platforms-Android%20%7C%20Windows%20%7C%20Linux%20%7C%20Web-lightgrey">
   <img alt="Built with Flutter" src="https://img.shields.io/badge/built%20with-Flutter-02569B?logo=flutter&logoColor=white">
 </p>
 
@@ -76,10 +76,32 @@ Grab the latest build from the [releases page](https://github.com/dnrmc/Aux/rele
 | Android | `aux-<version>.apk` | Allow installs from this source when asked |
 | Windows | `aux-windows-<version>.zip` | Unzip anywhere, run `aux_player.exe` |
 | Linux | `aux-linux-<version>.tar.gz` | Extract anywhere, run `./aux_player` |
+| Web | `aux-web-<version>.zip` | Static site, see [Run on the web](#run-on-the-web) |
 
 On Linux you need GTK 3, `libmpv` and `libsecret`. On Debian and Ubuntu: `sudo apt install libgtk-3-0 libmpv2 libsecret-1-0`. Media keys and system media controls are not wired up on Linux yet.
 
 On first launch enter your server address, username and password. Creating, editing and deleting radio stations needs an admin user.
+
+## Run on the web
+
+`aux-web-<version>.zip` is a static site: unzip it into any web server, at the root or in a sub-folder, no rebuild needed. A browser only lets a page call the server it was loaded from, or one that sends CORS headers, so pick one:
+
+- **Same address (easiest).** Serve Aux and your music server from one host. With Caddy, for example:
+
+```
+music.example.com {
+    redir /aux /aux/
+    handle_path /aux/* {
+        root * /srv/aux
+        file_server
+    }
+    reverse_proxy localhost:4533
+}
+```
+
+- **Different address.** Allow the Aux address in your server's or proxy's CORS headers.
+
+Use HTTPS, or localhost: an https page cannot call an http server, and browsers only offer secure storage there. The web version streams only. Downloads, the play cache and self-update are not available in a browser.
 
 ## Server support
 
@@ -110,6 +132,7 @@ Release builds:
 flutter build apk --release
 flutter build windows --release
 flutter build linux --release
+flutter build web --release --no-web-resources-cdn
 ```
 
 Android release builds are signed with your own key. Put an `android/key.properties` with `storeFile`, `password` and `keyAlias` next to the Gradle files; without it the debug key is used. `tool/linux/Dockerfile` is a ready build image for the Linux bundle if you are not on Linux.
@@ -124,8 +147,8 @@ About 10,000 lines of Dart, plus the native pieces below.
 - **Local recommendations.** Mixes are built on the device from play counts, dates and genre overlap, with no external service.
 - **Native platform code.** Android home screen widgets in Kotlin, fed from Dart over a method channel. Windows media controls in C++/WinRT.
 - **Layouts that never overflow.** A vendored package, `packages/scale`, lets the user scale the whole interface. A test sweep (`test/overflow_sweep_test.dart`) renders every screen at the smallest supported window and fails on any overflow.
-- **Self-update.** Android installs the new APK, Windows and Linux download the archive and swap the install folder after Aux exits, then restart it.
-- **Release pipeline.** One script builds the signed APK, the Windows zip and, through Docker, the Linux bundle.
+- **Self-update.** Android installs the new APK, Windows and Linux download the archive and swap the install folder after Aux exits, then restart it. The web build has none, since the host serves the files.
+- **Release pipeline.** One script builds the signed APK, the Windows zip, the web bundle and, through Docker, the Linux bundle.
 
 ## Project layout
 
@@ -138,6 +161,7 @@ lib/
   downloads.dart    offline downloads
   play_cache.dart   play cache
   mixes.dart        local recommendations
+web/          web shell and manifest
 android/      Kotlin widgets and package installer
 windows/      C++/WinRT media controls
 linux/        GTK runner

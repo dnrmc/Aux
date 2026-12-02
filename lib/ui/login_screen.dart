@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../api/navidrome_client.dart';
@@ -23,7 +24,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    SessionStore.lastServer().then((value) => _server.text = value ?? '');
+    SessionStore.lastServer().then((value) => _server.text = value ?? (kIsWeb ? Uri.base.origin : ''));
     SessionStore.lastUsername().then((value) => _username.text = value ?? '');
   }
 
