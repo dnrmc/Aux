@@ -3,10 +3,10 @@
     "short_name": "Aux",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#191210",
+    "theme_color": "#FF7A45",
+    "description": "A music player for Navidrome and other Subsonic-compatible servers.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {
