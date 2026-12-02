@@ -285,6 +285,21 @@ class NavidromeClient {
   Future<void> updateSmartPlaylist(String id, String name, SmartRules rules) =>
       _native('PUT', '/playlist/$id', body: {'name': name, 'rules': rules.toJson()});
 
+  Future<String> libraryFingerprint() async {
+    final results = await Future.wait([
+      _rest('getPlaylists'),
+      _rest('getScanStatus').catchError((Object _) => <String, dynamic>{}),
+    ]);
+    final playlists = _list((results[0]['playlists'] as Map?)?['playlist'])
+        .map((item) => '${item['id']}:${item['name']}:${item['songCount']}:${item['changed']}')
+        .join('|');
+    final scan = results[1]['scanStatus'] as Map?;
+    final library = scan == null
+        ? (await albums(type: 'newest', size: 1)).map((album) => album.id).join()
+        : '${scan['count']}:${scan['lastScan']}';
+    return '$playlists#$library';
+  }
+
   Future<List<String>> genres() async {
     final body = await _rest('getGenres');
     final genres = _list((body['genres'] as Map?)?['genre']).map((genre) => genre['value'] as String).toList();
