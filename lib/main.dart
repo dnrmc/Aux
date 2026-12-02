@@ -6,6 +6,7 @@ import 'package:scale/scale.dart';
 
 import 'app_state.dart';
 import 'downloads.dart';
+import 'library_watch.dart';
 import 'network.dart';
 import 'play_cache.dart';
 import 'player.dart';
@@ -57,6 +58,7 @@ Future<void> main() async {
   WidgetBridge(state).start();
   WindowsMedia(state).start();
   state.downloadSync.start();
+  LibraryWatch(state).start();
 }
 
 ThemeData auxTheme({Color seed = const Color(AuxSettings.defaultAccent), Brightness brightness = Brightness.dark}) =>

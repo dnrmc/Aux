@@ -57,6 +57,7 @@ The screenshots use the invented library from `tool/demo_server.py`.
 - Artists, albums, search, favorites, scrobbling
 - Multi-select: shift-click ranges, ctrl-click, Ctrl+A on desktop, long-press on phones, then add to a playlist, queue, play, download or remove in bulk
 - Drag songs onto sidebar playlists on desktop
+- Stays in sync: playlists and songs changed elsewhere appear within about 30 seconds, or at once when you return to the app
 
 ### Discovery
 - Discover and genre mixes on any server; On repeat, Fresh, Forgotten favorites and daily mixes built from your listening history on Navidrome
