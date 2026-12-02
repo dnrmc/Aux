@@ -1,0 +1,11 @@
+services:
+  aux:
+    build: .
+    image: aux-web
+    ports:
+      - "${AUX_PORT:-8080}:80"
+    environment:
+      NAVIDROME_URL: ${NAVIDROME_URL:-http://host.docker.internal:4533}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
