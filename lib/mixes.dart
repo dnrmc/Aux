@@ -72,14 +72,15 @@ Future<List<Mix>> buildMixes(NavidromeClient client) async {
   List<String> covers(int index) => results[index] as List<String>;
   return [
     ...personal,
-    Mix(
-      id: 'on-repeat',
-      title: 'On repeat',
-      subtitle: 'Your most played songs',
-      icon: Icons.repeat,
-      covers: covers(1),
-      load: () => client.sortedSongs(sort: 'play_count', limit: _mixSize),
-    ),
+    if (client.supportsNative)
+      Mix(
+        id: 'on-repeat',
+        title: 'On repeat',
+        subtitle: 'Your most played songs',
+        icon: Icons.repeat,
+        covers: covers(1),
+        load: () => client.sortedSongs(sort: 'play_count', limit: _mixSize),
+      ),
     Mix(
       id: 'discover',
       title: 'Discover',
@@ -89,22 +90,24 @@ Future<List<Mix>> buildMixes(NavidromeClient client) async {
       load: () => client.randomSongs(size: _mixSize),
       shuffle: false,
     ),
-    Mix(
-      id: 'fresh',
-      title: 'Fresh',
-      subtitle: 'Newest songs in your library',
-      icon: Icons.fiber_new,
-      covers: covers(3),
-      load: () => client.sortedSongs(sort: 'created_at', limit: _mixSize),
-    ),
-    Mix(
-      id: 'forgotten-favorites',
-      title: 'Forgotten favorites',
-      subtitle: 'Loved songs you have not played lately',
-      icon: Icons.history,
-      covers: covers(4),
-      load: () => client.sortedSongs(sort: 'play_date', descending: false, starredOnly: true, limit: _mixSize),
-    ),
+    if (client.supportsNative) ...[
+      Mix(
+        id: 'fresh',
+        title: 'Fresh',
+        subtitle: 'Newest songs in your library',
+        icon: Icons.fiber_new,
+        covers: covers(3),
+        load: () => client.sortedSongs(sort: 'created_at', limit: _mixSize),
+      ),
+      Mix(
+        id: 'forgotten-favorites',
+        title: 'Forgotten favorites',
+        subtitle: 'Loved songs you have not played lately',
+        icon: Icons.history,
+        covers: covers(4),
+        load: () => client.sortedSongs(sort: 'play_date', descending: false, starredOnly: true, limit: _mixSize),
+      ),
+    ],
     for (var index = 0; index < genres.length; index++)
       Mix(
         id: 'genre-${genres[index].name.toLowerCase()}',

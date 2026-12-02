@@ -82,6 +82,7 @@ class PlaylistsTab extends StatelessWidget {
 }
 
 Future<void> createPlaylistFlow(BuildContext context) async {
+  final smartPlaylists = AuxScope.read(context).client.supportsNative;
   final kind = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
@@ -95,12 +96,13 @@ Future<void> createPlaylistFlow(BuildContext context) async {
             subtitle: const Text('Add songs to it yourself'),
             onTap: () => Navigator.pop(context, 'normal'),
           ),
-          ListTile(
-            leading: const Icon(Icons.auto_awesome),
-            title: const Text('Smart playlist'),
-            subtitle: const Text('Fills itself from rules, like genre or play count'),
-            onTap: () => Navigator.pop(context, 'smart'),
-          ),
+          if (smartPlaylists)
+            ListTile(
+              leading: const Icon(Icons.auto_awesome),
+              title: const Text('Smart playlist'),
+              subtitle: const Text('Fills itself from rules, like genre or play count'),
+              onTap: () => Navigator.pop(context, 'smart'),
+            ),
         ],
       ),
     ),

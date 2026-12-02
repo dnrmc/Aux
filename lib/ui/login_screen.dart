@@ -73,7 +73,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 8),
                     Text('Aux', textAlign: TextAlign.center, style: theme.textTheme.headlineMedium),
                     Text(
-                      'Sign in to your Navidrome server',
+                      'Sign in to your Subsonic or Navidrome server',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium,
                     ),

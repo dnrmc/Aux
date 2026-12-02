@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import 'models.dart';
@@ -24,15 +26,19 @@ class Credentials {
 }
 
 class NavidromeClient {
-  NavidromeClient._(this.credentials, this._http, this._jwt, this._salt, this._token);
+  NavidromeClient._(this.credentials, this._http, this._jwt, this._salt, this._token, {required this.supportsNative});
 
   static const _apiVersion = '1.16.1';
   static const _clientName = 'Aux';
   static const _albumPageSize = 100;
   static const _searchResultCount = 40;
   static const _authHeader = 'x-nd-authorization';
+  static const _wrongCredentialsCode = 40;
+  static const _saltLength = 16;
+  static const _noNativeApiStatuses = {404, 405, 501};
 
   final Credentials credentials;
+  final bool supportsNative;
   final http.Client _http;
   String _jwt;
   String _salt;
@@ -52,16 +58,33 @@ class NavidromeClient {
   static Future<NavidromeClient> login(Credentials credentials, {http.Client? httpClient}) async {
     final client = httpClient ?? http.Client();
     final session = await _authenticate(client, credentials);
+    if (session == null) return _subsonicLogin(client, credentials);
     return NavidromeClient._(
       credentials,
       client,
       session['token'] as String,
       session['subsonicSalt'] as String,
       session['subsonicToken'] as String,
+      supportsNative: true,
     );
   }
 
-  static Future<Map<String, dynamic>> _authenticate(http.Client client, Credentials credentials) async {
+  static Future<NavidromeClient> _subsonicLogin(http.Client http, Credentials credentials) async {
+    final random = Random.secure();
+    final salt = List.generate(_saltLength, (_) => random.nextInt(16).toRadixString(16)).join();
+    final token = md5.convert(utf8.encode('${credentials.password}$salt')).toString();
+    final client = NavidromeClient._(credentials, http, '', salt, token, supportsNative: false);
+    try {
+      await client._rest('ping');
+    } on NavidromeException {
+      rethrow;
+    } catch (error) {
+      throw NavidromeException('Could not reach ${credentials.server}');
+    }
+    return client;
+  }
+
+  static Future<Map<String, dynamic>?> _authenticate(http.Client client, Credentials credentials) async {
     final http.Response response;
     try {
       response = await client.post(
@@ -73,12 +96,18 @@ class NavidromeClient {
       throw NavidromeException('Could not reach ${credentials.server}');
     }
     if (response.statusCode == 401) throw NavidromeException('Wrong username or password', badCredentials: true);
+    if (_noNativeApiStatuses.contains(response.statusCode)) return null;
     if (response.statusCode != 200) throw NavidromeException('Login failed (${response.statusCode})');
-    return jsonDecode(response.body) as Map<String, dynamic>;
+    try {
+      final session = jsonDecode(response.body);
+      return session is Map<String, dynamic> && session['token'] is String ? session : null;
+    } on FormatException {
+      return null;
+    }
   }
 
   Future<void> _relogin() async {
-    final session = await _authenticate(_http, credentials);
+    final session = (await _authenticate(_http, credentials))!;
     _jwt = session['token'] as String;
     _salt = session['subsonicSalt'] as String;
     _token = session['subsonicToken'] as String;
@@ -119,7 +148,10 @@ class NavidromeClient {
             as Map<String, dynamic>;
     if (body['status'] != 'ok') {
       final error = body['error'] as Map<String, dynamic>?;
-      throw NavidromeException((error?['message'] as String?) ?? '$method failed');
+      throw NavidromeException(
+        (error?['message'] as String?) ?? '$method failed',
+        badCredentials: error?['code'] == _wrongCredentialsCode,
+      );
     }
     return body;
   }
@@ -131,6 +163,7 @@ class NavidromeClient {
     bool retry = true,
     Map<String, dynamic>? query,
   }) async {
+    if (!supportsNative) throw NavidromeException('This server does not support that');
     final request = http.Request(method, _base.replace(path: '${_base.path}/api$path', queryParameters: query))
       ..headers['Content-Type'] = 'application/json'
       ..headers[_authHeader] = 'Bearer $_jwt';

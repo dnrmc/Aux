@@ -15,6 +15,32 @@ const releasesApi = String.fromEnvironment(
 const _apkSuffix = '.apk';
 const _windowsPrefix = 'aux-windows-';
 const _windowsSuffix = '.zip';
+const _linuxPrefix = 'aux-linux-';
+const _linuxSuffix = '.tar.gz';
+
+const _linuxSwapScript = r'''
+archive="$1"
+target="$2"
+process_id="$3"
+executable="$4"
+exec > "$(dirname "$0")/swap.log" 2>&1
+while kill -0 "$process_id" 2>/dev/null; do sleep 0.2; done
+sleep 0.7
+staging="$(mktemp -d)"
+if tar -xzf "$archive" -C "$staging"; then
+  attempt=0
+  until cp -rf "$staging"/. "$target"/; do
+    attempt=$((attempt + 1))
+    if [ "$attempt" -ge 10 ]; then echo "Update failed: could not copy into $target"; break; fi
+    sleep 1
+  done
+  rm -f "$archive"
+else
+  echo "Update failed: could not extract $archive"
+fi
+rm -rf "$staging"
+nohup "$executable" > /dev/null 2>&1 &
+''';
 
 const _windowsSwapScript = r'''
 param([string]$Archive, [string]$Target, [int]$ProcessId, [string]$Executable)
@@ -61,7 +87,13 @@ bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
 bool get _windows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
-bool get updatesSupported => _android || _windows;
+bool get _linux => !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
+
+bool get updatesSupported => _android || _windows || _linux;
+
+String get _archivePrefix => _windows ? _windowsPrefix : _linuxPrefix;
+
+String get _archiveSuffix => _windows ? _windowsSuffix : _linuxSuffix;
 
 List<int> _parts(String version) =>
     version.replaceFirst(RegExp('^v'), '').split('+').first.split('.').map((part) => int.tryParse(part) ?? 0).toList();
@@ -78,7 +110,7 @@ bool isNewer(String candidate, String current) {
 }
 
 bool _isOwnAsset(String name) =>
-    _windows ? name.startsWith(_windowsPrefix) && name.endsWith(_windowsSuffix) : name.endsWith(_apkSuffix);
+    _android ? name.endsWith(_apkSuffix) : name.startsWith(_archivePrefix) && name.endsWith(_archiveSuffix);
 
 class Updater {
   static const _channel = MethodChannel('aux/package_installer');
@@ -101,11 +133,11 @@ class Updater {
   }
 
   static Future<File> download(AvailableUpdate update, void Function(double progress) onProgress) async {
-    final base = _windows ? await getTemporaryDirectory() : await getApplicationSupportDirectory();
-    final folder = Directory('${base.path}${Platform.pathSeparator}${_windows ? 'aux-update' : 'updates'}');
+    final base = _android ? await getApplicationSupportDirectory() : await getTemporaryDirectory();
+    final folder = Directory('${base.path}${Platform.pathSeparator}${_android ? 'updates' : 'aux-update'}');
     if (await folder.exists()) await folder.delete(recursive: true);
     await folder.create(recursive: true);
-    final name = _windows ? '$_windowsPrefix${update.version}$_windowsSuffix' : 'aux-${update.version}$_apkSuffix';
+    final name = _android ? 'aux-${update.version}$_apkSuffix' : '$_archivePrefix${update.version}$_archiveSuffix';
     final target = File('${folder.path}${Platform.pathSeparator}$name');
     final client = http.Client();
     try {
@@ -128,6 +160,7 @@ class Updater {
 
   static Future<InstallOutcome> install(File file) async {
     if (_windows) return _installWindows(file);
+    if (_linux) return _installLinux(file);
     final allowed = await _channel.invokeMethod<bool>('canRequestPackageInstalls') ?? false;
     if (!allowed) {
       await _channel.invokeMethod<void>('openInstallPermissionSettings');
@@ -139,6 +172,22 @@ class Updater {
       'signatureMismatch' => InstallOutcome.signatureMismatch,
       _ => InstallOutcome.declined,
     };
+  }
+
+  static Future<InstallOutcome> _installLinux(File archive) async {
+    final executable = Platform.resolvedExecutable;
+    final target = File(executable).parent;
+    final probe = File('${target.path}${Platform.pathSeparator}.update-probe');
+    try {
+      await probe.writeAsString('');
+      await probe.delete();
+    } on FileSystemException {
+      throw Exception('Aux cannot replace itself in ${target.path}. Download the new version from the releases page.');
+    }
+    final script = File('${archive.parent.path}${Platform.pathSeparator}swap.sh');
+    await script.writeAsString(_linuxSwapScript);
+    await Process.start('sh', [script.path, archive.path, target.path, '$pid', executable]);
+    exit(0);
   }
 
   static Future<InstallOutcome> _installWindows(File archive) async {
