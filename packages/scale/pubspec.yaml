@@ -1,0 +1,17 @@
+name: scale
+description: "Interface size for Flutter apps: a canvas that lays the app out smaller and draws it larger, a clamp that keeps small screens from overflowing, WebViews that stay sharp, and overflow sweep tooling for tests."
+version: 1.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.8.0
+  flutter: ">=3.32.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_test:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_lints: ^6.0.0

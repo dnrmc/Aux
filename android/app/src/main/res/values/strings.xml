@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_now_playing_info_description">Cover, song and playback controls</string>
+    <string name="widget_compact_info_description">One-row player: song, play-pause, next</string>
+    <string name="widget_shortcuts_info_description">Start your favorite playlists and stations</string>
+</resources>
