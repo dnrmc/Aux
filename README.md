@@ -1,72 +1,97 @@
+<p align="center">
+  <img src="web/icons/Icon-512.png" alt="Aux logo" width="120">
+</p>
+
 <h1 align="center">Aux</h1>
 
 <p align="center">
   A fast, customizable music player for <a href="https://www.navidrome.org/">Navidrome</a> and other Subsonic-compatible servers.<br>
-  Android, Windows and Linux. Built with Flutter.
+  One Flutter codebase for Android, Windows and Linux.
 </p>
 
 <p align="center">
-  <a href="https://github.com/dnrmc/Aux/releases/latest">Download</a> ·
+  <a href="https://github.com/dnrmc/Aux/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/dnrmc/Aux?color=e8582b"></a>
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-blue"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/platforms-Android%20%7C%20Windows%20%7C%20Linux-lightgrey">
+  <img alt="Built with Flutter" src="https://img.shields.io/badge/built%20with-Flutter-02569B?logo=flutter&logoColor=white">
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#features">Features</a> ·
   <a href="#build-from-source">Build</a> ·
-  <a href="LICENSE">MIT licence</a>
+  <a href="#under-the-hood">Under the hood</a>
 </p>
 
 ---
 
 Aux talks to your own music server and nothing else: no account, no tracking, no ads. Point it at your server, sign in, and your whole library is there.
 
-It works with any server that speaks the Subsonic API. On [Navidrome](https://www.navidrome.org/) you also get smart playlists and the mixes built from your listening history, which need Navidrome's own API. Navidrome is the only server it has been tested against.
+- **Handles big libraries.** Playlists of any size load completely and scroll smoothly.
+- **Works offline.** Download songs and whole playlists, kept in sync with the server.
+- **Yours to arrange.** Choose the bottom bar, build the Home page, set list or grid and sort per page.
+- **Native on every platform.** Android home screen widgets, Windows media keys and taskbar buttons, a sidebar layout on wide windows.
+- **Updates itself** from the latest release.
 
 ## Features
 
-**Library**
+### Library
 - Playlists of any size, every song loaded and scrollable
 - Smart playlists: create and edit their rules in the app (Navidrome)
 - Artists, albums, search, favorites, scrobbling
-- Multi-select songs: shift-click ranges, ctrl-click, Ctrl+A on desktop, long-press on phones, then add to a playlist, queue, play, download or remove in bulk
+- Multi-select: shift-click ranges, ctrl-click, Ctrl+A on desktop, long-press on phones, then add to a playlist, queue, play, download or remove in bulk
 - Drag songs onto sidebar playlists on desktop
 
-**Discovery**
-- Mixes: Discover and genre mixes on any server; On repeat, Fresh, Forgotten favorites and daily mixes built from your listening on Navidrome
+### Discovery
+- Discover and genre mixes on any server; On repeat, Fresh, Forgotten favorites and daily mixes built from your listening history on Navidrome
 - Song and artist radio, similar artists
-- Internet radio: your Navidrome stations, plus a station finder (Radio Browser) to add more
+- Internet radio: your server's stations, plus a station finder ([Radio Browser](https://www.radio-browser.info/)) to add more
 
-**Playback**
+### Playback
 - Gapless playback and optional crossfade
 - ReplayGain volume normalisation
 - Background playback with notification and lockscreen controls
-- Windows media keys, media flyout and taskbar buttons
 - Android home screen widgets: now playing, compact player, playlist and station shortcuts
+- Windows media keys, media flyout and taskbar buttons
 
-**Offline**
-- Download songs and whole playlists, with a live queue, Wi-Fi only by default and a storage limit (5 GB unless you change it)
+### Offline
+- Download songs and whole playlists with a live queue, Wi-Fi only by default and a storage limit (5 GB unless you change it)
 - Downloaded playlists and mixes stay in sync with the server
-- Downloads can be re-encoded to Opus to save space
+- Optional re-encoding to Opus to save space
 - Songs you play are cached on the device (2 GB by default) so replays need no data
 - Lower streaming quality on mobile data if you want it
 
-**Make it yours**
+### Make it yours
 - Pick the bottom bar buttons: pages, pinned playlists, pinned stations
 - Build your Home page, choose list or grid and sort per page
 - Accent colour, theme and interface size
-- Adapts from a small phone to a wide desktop window, with a sidebar layout at 900 px and up
-
-**Updates**
-- Checks this repository's latest release on start and offers to update itself
+- Adapts from a small phone to a wide desktop window
 
 ## Install
 
 Grab the latest build from the [releases page](https://github.com/dnrmc/Aux/releases/latest):
 
-| Platform | File |
-|---|---|
-| Android | `aux-<version>.apk` |
-| Windows | `aux-windows-<version>.zip`, unzip anywhere and run `aux_player.exe` |
-| Linux | `aux-linux-<version>.tar.gz`, extract anywhere and run `./aux_player` |
+| Platform | File | Notes |
+|---|---|---|
+| Android | `aux-<version>.apk` | Allow installs from this source when asked |
+| Windows | `aux-windows-<version>.zip` | Unzip anywhere, run `aux_player.exe` |
+| Linux | `aux-linux-<version>.tar.gz` | Extract anywhere, run `./aux_player` |
 
-On Linux you need GTK 3, `libmpv` and `libsecret` installed (Debian and Ubuntu: `sudo apt install libgtk-3-0 libmpv2 libsecret-1-0`). Media keys and system media controls are not wired up on Linux yet.
+On Linux you need GTK 3, `libmpv` and `libsecret`. On Debian and Ubuntu: `sudo apt install libgtk-3-0 libmpv2 libsecret-1-0`. Media keys and system media controls are not wired up on Linux yet.
 
 On first launch enter your server address, username and password. Creating, editing and deleting radio stations needs an admin user.
+
+## Server support
+
+Aux works with any server that speaks the Subsonic API. On [Navidrome](https://www.navidrome.org/) you also get smart playlists and the mixes built from your listening history, because those need Navidrome's own API. Navidrome is the only server it has been tested against.
+
+| | Navidrome | Other Subsonic servers |
+|---|---|---|
+| Browse, search, playback, playlists, favorites, scrobbling | yes | yes |
+| Radio, downloads, offline sync | yes | yes |
+| Discover and genre mixes | yes | yes |
+| Smart playlists | yes | hidden |
+| On repeat, Fresh, Forgotten favorites, daily mixes | yes | hidden |
 
 ## Build from source
 
@@ -87,14 +112,38 @@ flutter build windows --release
 flutter build linux --release
 ```
 
-Android release builds are signed with your own key. Put an `android/key.properties` with `storeFile`, `password` and `keyAlias` next to the Gradle files; without it the debug key is used.
+Android release builds are signed with your own key. Put an `android/key.properties` with `storeFile`, `password` and `keyAlias` next to the Gradle files; without it the debug key is used. `tool/linux/Dockerfile` is a ready build image for the Linux bundle if you are not on Linux.
 
-## How it works
+## Under the hood
 
-- The Subsonic API (`/rest`) handles browsing, playback and normal playlists, on any compatible server.
-- Navidrome's native API (`/api`) handles smart playlist rules, which Subsonic cannot write, and the play history behind the listening mixes. Aux signs in through it first and falls back to plain Subsonic when the server does not offer it.
-- Recommendations are computed on the device from your play counts and dates, with no external service.
-- The package `scale` (in `packages/scale`) provides the interface size setting and the overflow tests.
+About 10,000 lines of Dart, plus the native pieces below.
+
+- **Two APIs, one client.** The Subsonic API (`/rest`) covers browsing, playback and normal playlists on any compatible server. Navidrome's native API (`/api`) covers smart playlist rules and the play history behind the listening mixes. Aux signs in through the native API first and falls back to plain Subsonic token auth when the server does not offer it, hiding the features that need it.
+- **Gapless and crossfade.** Two `just_audio` players run side by side. With crossfade off, the active player holds a two-item playlist for native gapless. With it on, the standby player preloads the next song and the two cross-fade and swap roles. Volume is the user volume times the track's ReplayGain factor, capped by its peak.
+- **Offline and caching.** Downloads and the play cache are separate stores. Downloads honour Wi-Fi only and a size limit, retry after stalls, and stay in sync with server playlists. Songs above 1.25 times the chosen Opus bitrate are transcoded on the server, smaller ones are fetched untouched.
+- **Local recommendations.** Mixes are built on the device from play counts, dates and genre overlap, with no external service.
+- **Native platform code.** Android home screen widgets in Kotlin, fed from Dart over a method channel. Windows media controls in C++/WinRT.
+- **Layouts that never overflow.** A vendored package, `packages/scale`, lets the user scale the whole interface. A test sweep (`test/overflow_sweep_test.dart`) renders every screen at the smallest supported window and fails on any overflow.
+- **Self-update.** Android installs the new APK, Windows and Linux download the archive and swap the install folder after Aux exits, then restart it.
+- **Release pipeline.** One script builds the signed APK, the Windows zip and, through Docker, the Linux bundle.
+
+## Project layout
+
+```
+lib/
+  api/        Subsonic and Navidrome clients, models, smart playlist rules
+  ui/         screens, desktop shell, widgets, brand
+  update/     in-app updater
+  player.dart       playback, gapless, crossfade, ReplayGain
+  downloads.dart    offline downloads
+  play_cache.dart   play cache
+  mixes.dart        local recommendations
+android/      Kotlin widgets and package installer
+windows/      C++/WinRT media controls
+linux/        GTK runner
+packages/scale   interface scaling and overflow test tooling
+test/         overflow sweep
+```
 
 ## Contributing
 
