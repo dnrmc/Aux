@@ -152,6 +152,12 @@ class Library:
         for song in rng.choices(self.songs, weights=weights, k=PLAY_HISTORY):
             self.plays.append({"mediaFileId": song["id"], "submissionTime": now - rng.randint(0, HISTORY_DAYS * SECONDS_PER_DAY)})
 
+    def add_playlist(self, name):
+        playlist = {"id": f"pl-{len(self.playlists) + 1}", "name": name, "smart": False,
+                    "songs": random.sample(self.songs, PLAYLISTS[0][1])}
+        self.playlists.append(playlist)
+        return playlist
+
     def song(self, song_id):
         return next((song for song in self.songs if song["id"] == song_id), None)
 
@@ -296,6 +302,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.rest(path[len("/rest/"):].removesuffix(".view"), query)
         if path.startswith("/api/"):
             return self.native(method, path[len("/api/"):], query)
+        if path == "/demo/playlist":
+            return self.send_json(self.library.add_playlist(query.get("name", ["New playlist"])[0])["id"])
         if path == "/radio/stream":
             return self.send_media(wav_silence(SILENCE_SECONDS))
         if path == "/aux":
