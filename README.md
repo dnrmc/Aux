@@ -33,6 +33,22 @@ Aux talks to your own music server and nothing else: no account, no tracking, no
 - **Native on every platform.** Android home screen widgets, Windows media keys and taskbar buttons, a sidebar layout on wide windows.
 - **Updates itself** from the latest release.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/phone-home.png" width="23%" alt="Home with mixes, playlists and recently added albums">
+  <img src="docs/screenshots/phone-album.png" width="23%" alt="An album with a song playing">
+  <img src="docs/screenshots/phone-player.png" width="23%" alt="The player">
+  <img src="docs/screenshots/phone-editor.png" width="23%" alt="The smart playlist editor">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/desktop-home.png" width="48%" alt="Desktop layout with the sidebar">
+  <img src="docs/screenshots/desktop-album.png" width="48%" alt="Desktop layout with the player bar">
+</p>
+
+The screenshots use the invented library from `tool/demo_server.py`.
+
 ## Features
 
 ### Library
@@ -76,7 +92,7 @@ Grab the latest build from the [releases page](https://github.com/dnrmc/Aux/rele
 | Android | `aux-<version>.apk` | Allow installs from this source when asked |
 | Windows | `aux-windows-<version>.zip` | Unzip anywhere, run `aux_player.exe` |
 | Linux | `aux-linux-<version>.tar.gz` | Extract anywhere, run `./aux_player` |
-| Web | `aux-web-<version>.zip` | Static site, see [Run on the web](#run-on-the-web) |
+| Web | Docker | `docker compose up -d --build`, see [Run on the web](#run-on-the-web) |
 
 On Linux you need GTK 3, `libmpv` and `libsecret`. On Debian and Ubuntu: `sudo apt install libgtk-3-0 libmpv2 libsecret-1-0`. Media keys and system media controls are not wired up on Linux yet.
 
@@ -84,24 +100,17 @@ On first launch enter your server address, username and password. Creating, edit
 
 ## Run on the web
 
-`aux-web-<version>.zip` is a static site: unzip it into any web server, at the root or in a sub-folder, no rebuild needed. A browser only lets a page call the server it was loaded from, or one that sends CORS headers, so pick one:
-
-- **Same address (easiest).** Serve Aux and your music server from one host. With Caddy, for example:
+The web version is a container: nginx serves Aux and passes `/rest`, `/auth` and `/api` through to your server on the same address. There is nothing to set up in the browser and no CORS to configure.
 
 ```
-music.example.com {
-    redir /aux /aux/
-    handle_path /aux/* {
-        root * /srv/aux
-        file_server
-    }
-    reverse_proxy localhost:4533
-}
+git clone https://github.com/dnrmc/Aux.git
+cd Aux
+NAVIDROME_URL=http://your-server:4533 docker compose up -d --build
 ```
 
-- **Different address.** Allow the Aux address in your server's or proxy's CORS headers.
+Then open http://localhost:8080. `NAVIDROME_URL` is where the container reaches your server; the default, `http://host.docker.internal:4533`, is a server on the same machine. Set `AUX_PORT` to change the port, or put both in a `.env` file next to `docker-compose.yml`.
 
-Use HTTPS, or localhost: an https page cannot call an http server, and browsers only offer secure storage there. The web version streams only. Downloads, the play cache and self-update are not available in a browser.
+Expose it through your own HTTPS reverse proxy: browsers only offer secure storage on HTTPS or localhost, and an https page cannot call an http server. The web version streams only. Downloads, the play cache and self-update are not available in a browser.
 
 ## Server support
 
@@ -135,6 +144,8 @@ flutter build linux --release
 flutter build web --release --no-web-resources-cdn
 ```
 
+No music server to try it with? `python tool/demo_server.py` runs a fake one with an invented library; sign in with any username and password.
+
 Android release builds are signed with your own key. Put an `android/key.properties` with `storeFile`, `password` and `keyAlias` next to the Gradle files; without it the debug key is used. `tool/linux/Dockerfile` is a ready build image for the Linux bundle if you are not on Linux.
 
 ## Under the hood
@@ -148,7 +159,7 @@ About 10,000 lines of Dart, plus the native pieces below.
 - **Native platform code.** Android home screen widgets in Kotlin, fed from Dart over a method channel. Windows media controls in C++/WinRT.
 - **Layouts that never overflow.** A vendored package, `packages/scale`, lets the user scale the whole interface. A test sweep (`test/overflow_sweep_test.dart`) renders every screen at the smallest supported window and fails on any overflow.
 - **Self-update.** Android installs the new APK, Windows and Linux download the archive and swap the install folder after Aux exits, then restart it. The web build has none, since the host serves the files.
-- **Release pipeline.** One script builds the signed APK, the Windows zip, the web bundle and, through Docker, the Linux bundle.
+- **Release pipeline.** One script builds the signed APK, the Windows zip and, through Docker, the Linux bundle. The web version is a Dockerfile that builds Flutter from a pinned revision and serves it with nginx.
 
 ## Project layout
 
@@ -162,6 +173,8 @@ lib/
   play_cache.dart   play cache
   mixes.dart        local recommendations
 web/          web shell and manifest
+docker/       nginx template for the web container
+docs/         screenshots
 android/      Kotlin widgets and package installer
 windows/      C++/WinRT media controls
 linux/        GTK runner

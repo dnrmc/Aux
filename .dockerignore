@@ -1,0 +1,14 @@
+.git
+.idea
+.dart_tool
+build
+builds
+android
+ios
+linux
+macos
+windows
+test
+tool
+docker-compose.yml
+Dockerfile
