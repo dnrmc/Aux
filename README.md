@@ -101,7 +101,7 @@ On first launch enter your server address, username and password. Creating, edit
 
 ## Run on the web
 
-The web version is a container: nginx serves Aux and passes `/rest`, `/auth` and `/api` through to your server on the same address. There is nothing to set up in the browser and no CORS to configure.
+The web version is a container: nginx serves Aux and passes `/rest`, `/auth`, `/api` and `/discover` through to your server on the same address. There is nothing to set up in the browser and no CORS to configure.
 
 ```
 git clone https://github.com/dnrmc/Aux.git
@@ -124,6 +124,10 @@ Aux works with any server that speaks the Subsonic API. On [Navidrome](https://w
 | Discover and genre mixes | yes | yes |
 | Smart playlists | yes | hidden |
 | On repeat, Fresh, Forgotten favorites, daily mixes | yes | hidden |
+
+### Songs outside your library
+
+Aux has an optional extra: when your server's address also answers `/discover`, search, radio and mixes include songs you do not have, and you can play, download or save them to the library. That takes a companion service of your own, which is not part of this repository; `lib/api/discover_client.dart` shows the routes it needs. Without one, nothing of this appears and Aux talks to your music server only.
 
 ## Build from source
 

@@ -72,7 +72,7 @@ class ArtistScreen extends StatelessWidget {
                         onPressed: () => openMix(
                           context,
                           title: '${artist.name} radio',
-                          load: () => artistRadio(state.client, artistId, albums),
+                          load: () => artistRadio(state.client, artist, albums),
                         ),
                         icon: const Icon(Icons.sensors),
                         label: const Text('Radio'),

@@ -36,6 +36,8 @@ class AlbumScreen extends StatelessWidget {
                       await addSongsToPlaylist(context, songs);
                     case 'download':
                       state.downloads.enqueue(songs);
+                    case 'save':
+                      await state.saveToLibrary(songs);
                     case 'favorite':
                       await state.client.setStarred(albumId: album.id, starred: !album.starred);
                       state.libraryChanged();
@@ -46,9 +48,12 @@ class AlbumScreen extends StatelessWidget {
               },
               itemBuilder: (context) => [
                 const PopupMenuItem(value: 'queue', child: Text('Add to queue')),
-                const PopupMenuItem(value: 'playlist', child: Text('Add to playlist')),
                 if (state.downloads.supported) const PopupMenuItem(value: 'download', child: Text('Download')),
-                PopupMenuItem(value: 'favorite', child: Text(album.starred ? 'Unfavorite' : 'Favorite')),
+                const PopupMenuItem(value: 'playlist', child: Text('Add to playlist')),
+                if (album.isYoutube)
+                  const PopupMenuItem(value: 'save', child: Text('Save to library'))
+                else
+                  PopupMenuItem(value: 'favorite', child: Text(album.starred ? 'Unfavorite' : 'Favorite')),
               ],
             ),
           ],

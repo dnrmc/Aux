@@ -25,6 +25,11 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
   static const _fadeTick = Duration(milliseconds: 50);
   static const _decibelsPerTenfold = 20.0;
   static const _minimumFadeTrackFactor = 2;
+  static const _preparedAhead = 2;
+  static const _lastCall = Duration(seconds: 30);
+  static const _preparedLifetime = Duration(hours: 4);
+  static const _maxFailuresInARow = 3;
+  static const _requeueTimeout = Duration(seconds: 15);
 
   final Downloads downloads;
   final List<AudioPlayer> _players = [AudioPlayer(), AudioPlayer()];
@@ -33,6 +38,7 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
   PlayCache? cache;
   AuxSettings? settings;
   NetworkWatch? network;
+  void Function(String message)? onProblem;
 
   int _active = 0;
   List<Song> _source = [];
@@ -45,8 +51,15 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
   int? _standbyIndex;
   Timer? _fadeTimer;
   int _generation = 0;
+  int _loadedGeneration = 0;
   double _volumeBeforeMute = 1;
   int _queuedCrossfade = 0;
+  int _failuresInARow = 0;
+  bool _playOnceLoaded = false;
+  bool _lastCallDone = false;
+  final Map<String, DateTime> _preparedAt = {};
+  final Map<String, Future<void>> _preparations = {};
+  Future<void> _requeues = Future.value();
 
   final _positionEvents = StreamController<Duration>.broadcast();
   final _durationEvents = StreamController<Duration?>.broadcast();
@@ -57,6 +70,7 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
   final ValueNotifier<int> currentIndex = ValueNotifier(-1);
   final ValueNotifier<String?> onAir = ValueNotifier(null);
   final ValueNotifier<double> volume = ValueNotifier(1);
+  final ValueNotifier<bool> preparing = ValueNotifier(false);
 
   AudioPlayer get _audio => _players[_active];
   AudioPlayer get _other => _players[1 - _active];
@@ -74,14 +88,14 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
   }
 
   Stream<bool> get playingStream async* {
-    yield _audio.playing;
+    yield isPlaying;
     yield* _playingEvents.stream;
   }
 
   bool get shuffleOn => _shuffle;
   AudioServiceRepeatMode get repeat => _repeat;
   Duration get position => _audio.position;
-  bool get isPlaying => _audio.playing;
+  bool get isPlaying => preparing.value || _audio.playing;
 
   void _bind(AudioPlayer player) {
     player.playbackEventStream.listen((_) {
@@ -89,7 +103,7 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
     }, onError: (Object error) => debugPrint('Playback: $error'));
     player.playingStream.listen((playing) {
       if (player != _audio) return;
-      _playingEvents.add(playing);
+      _playingEvents.add(isPlaying);
       _broadcast();
     });
     player.durationStream.listen((duration) {
@@ -97,9 +111,12 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
     });
     player.positionStream.listen((position) {
       if (player != _audio) return;
+      // Until the new song is loaded this is still the position of the one before it.
+      if (_loadedGeneration != _generation) return;
       _positionEvents.add(position);
       _checkScrobble(position);
       _checkCrossfade(position);
+      _checkNext(position);
     });
     player.processingStateStream.listen((state) {
       if (player == _audio && state == ProcessingState.completed) _onCompleted();
@@ -187,8 +204,9 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
     mediaItem.add(_mediaItemFor(song));
     _publishQueue();
     _scrobbled = false;
+    _lastCallDone = false;
     unawaited(cache?.prune(keepSongId: song.id));
-    if (!song.isRadio) _report(client?.scrobble(song.id, submission: false));
+    if (song.inLibrary) _report(client?.scrobble(song.id, submission: false));
   }
 
   void _cancelFade() {
@@ -196,9 +214,94 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
     _fadeTimer = null;
   }
 
+  bool _isPrepared(Song song) {
+    if (!song.isYoutube || downloads.localUri(song) != null || cache?.cached(song) != null) return true;
+    final at = _preparedAt[song.id];
+    return at != null && DateTime.now().difference(at) < _preparedLifetime;
+  }
+
+  Future<void> _prepare(Song song) {
+    if (_isPrepared(song)) return Future.value();
+    // A block, not an arrow: whenComplete waits for a returned future, and remove returns this very one.
+    return _preparations[song.id] ??= _askForLink(song).whenComplete(() {
+      _preparations.remove(song.id);
+    });
+  }
+
+  Future<void> _askForLink(Song song) async {
+    final discover = client?.discover;
+    if (discover == null) throw StateError('YouTube is not available');
+    await discover.waitUntilReady(song.id);
+    _preparedAt[song.id] = DateTime.now();
+  }
+
+  AudioSource? _preparedSource(int? index) =>
+      index == null || !_isPrepared(_order[index]) ? null : _sourceFor(_order[index]);
+
+  void _prepareAhead() {
+    var index = _index;
+    for (var step = 0; step < _preparedAhead; step++) {
+      final next = _nextIndex(index);
+      if (next == null) return;
+      final song = _order[next];
+      if (!_isPrepared(song)) {
+        _prepare(song)
+            .then((_) {
+              final following = _index < 0 ? null : _nextIndex(_index);
+              final waitsForThis = _gaplessNext == null && _standbyIndex == null && !preparing.value;
+              if (waitsForThis && following != null && _order[following].id == song.id) unawaited(_requeueUpcoming());
+            })
+            .catchError((Object error) => debugPrint('Could not prepare ${song.id}: $error'));
+      }
+      index = next;
+    }
+  }
+
+  /// The next song was prepared when this one began. If that failed, there is still time for another try.
+  void _checkNext(Duration position) {
+    final duration = _audio.duration;
+    if (_lastCallDone || duration == null || duration - position > _lastCall) return;
+    _lastCallDone = true;
+    _prepareAhead();
+  }
+
+  void _setPreparing(bool value) {
+    if (preparing.value == value) return;
+    preparing.value = value;
+    _playingEvents.add(isPlaying);
+    _broadcast();
+  }
+
+  Future<bool> _waitForLink(Song song, int generation) async {
+    if (_isPrepared(song)) return true;
+    _setPreparing(true);
+    await _audio.stop();
+    _positionEvents.add(Duration.zero);
+    try {
+      await _prepare(song);
+      return generation == _generation;
+    } catch (error) {
+      debugPrint('Could not prepare ${song.id}: $error');
+      if (generation == _generation) await _skipUnplayable(song);
+      return false;
+    }
+  }
+
+  Future<void> _skipUnplayable(Song song) async {
+    onProblem?.call('Could not play ${song.title}');
+    final next = _nextIndexIgnoringRepeatOne(_index);
+    if (next == null || ++_failuresInARow >= _maxFailuresInARow) {
+      _failuresInARow = 0;
+      _setPreparing(false);
+      return;
+    }
+    await _load(next);
+  }
+
   Future<void> _load(int index, {bool autoplay = true}) async {
     if (index < 0 || index >= _order.length) return;
     final generation = ++_generation;
+    _playOnceLoaded = autoplay;
     _queuedCrossfade = _crossfadeSeconds;
     _cancelFade();
     _standbyIndex = null;
@@ -206,10 +309,16 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
     await _other.stop();
     _showSong(index);
     final song = _order[index];
+    if (!await _waitForLink(song, generation)) return;
+    // Only now: asked for together, the songs after this one would slow it down.
+    _prepareAhead();
     final source = _sourceFor(song);
-    if (source == null) return;
+    if (source == null) {
+      _setPreparing(false);
+      return;
+    }
     final next = _crossfadeSeconds == 0 ? _nextIndex(index) : null;
-    final nextSource = next == null ? null : _sourceFor(_order[next]);
+    final nextSource = _preparedSource(next);
     try {
       if (nextSource != null) {
         await _audio.setAudioSources([source, nextSource], initialIndex: 0);
@@ -221,12 +330,24 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
       return;
     } catch (error) {
       debugPrint('Could not load ${song.id}: $error');
+      if (generation != _generation) return;
+      if (song.isYoutube) {
+        _preparedAt.remove(song.id);
+        await _skipUnplayable(song);
+      } else {
+        _setPreparing(false);
+      }
       return;
     }
     if (generation != _generation) return;
+    _loadedGeneration = generation;
     await _audio.setLoopMode(_repeat == AudioServiceRepeatMode.one ? LoopMode.one : LoopMode.off);
     await _applyVolume();
-    if (autoplay) unawaited(_audio.play());
+    if (generation != _generation) return;
+    if (_playOnceLoaded) unawaited(_audio.play());
+    _failuresInARow = 0;
+    _setPreparing(false);
+    if (_gaplessNext == null && _preparedSource(next) != null) unawaited(_requeueUpcoming());
     _prepareStandby();
   }
 
@@ -239,7 +360,7 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
     try {
       await _audio.removeAudioSourceAt(0);
       final following = _crossfadeSeconds == 0 ? _nextIndex(next) : null;
-      final followingSource = following == null ? null : _sourceFor(_order[following]);
+      final followingSource = _preparedSource(following);
       if (followingSource != null) {
         await _audio.addAudioSource(followingSource);
         _gaplessNext = following;
@@ -247,13 +368,15 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
     } catch (error) {
       debugPrint('Gapless queue update failed: $error');
     }
+    _prepareAhead();
   }
 
   Future<void> _prepareStandby() async {
     if (_crossfadeSeconds == 0 || _index < 0) return;
+    _prepareAhead();
     final next = _nextIndex(_index);
-    final source = next == null ? null : _sourceFor(_order[next]);
-    if (next == null || source == null) return;
+    final source = _preparedSource(next);
+    if (source == null) return;
     final generation = _generation;
     try {
       await _other.setVolume(0);
@@ -315,7 +438,9 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
     if (api == null) return cached == null ? null : AudioSource.file(cached.path);
     final bitrate = settings?.mobileBitrate ?? AuxSettings.originalQuality;
     final transcode = bitrate != AuxSettings.originalQuality && network?.onWifi == false;
-    if (transcode && cached == null) return AudioSource.uri(api.streamUri(song.id, maxBitRate: bitrate));
+    if (transcode && cached == null && !song.isYoutube) {
+      return AudioSource.uri(api.streamUri(song.id, maxBitRate: bitrate));
+    }
     final uri = api.streamUri(song.id);
     return cache?.source(song, uri) ?? AudioSource.uri(uri);
   }
@@ -324,7 +449,7 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
 
   void _checkScrobble(Duration position) {
     final song = current.value;
-    if (_scrobbled || song == null || song.duration <= 0) return;
+    if (_scrobbled || song == null || !song.inLibrary || song.duration <= 0) return;
     final half = Duration(seconds: song.duration ~/ 2);
     if (position >= (half < _scrobbleCap ? half : _scrobbleCap)) {
       _scrobbled = true;
@@ -347,7 +472,7 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
   }
 
   void _broadcast() {
-    final playing = _audio.playing;
+    final playing = isPlaying;
     playbackState.add(
       playbackState.value.copyWith(
         controls: [
@@ -357,16 +482,18 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
         ],
         systemActions: const {MediaAction.seek, MediaAction.seekForward, MediaAction.seekBackward},
         androidCompactActionIndices: const [0, 1, 2],
-        processingState: const {
-          ProcessingState.idle: AudioProcessingState.idle,
-          ProcessingState.loading: AudioProcessingState.loading,
-          ProcessingState.buffering: AudioProcessingState.buffering,
-          ProcessingState.ready: AudioProcessingState.ready,
-          ProcessingState.completed: AudioProcessingState.completed,
-        }[_audio.processingState]!,
+        processingState: preparing.value
+            ? AudioProcessingState.loading
+            : const {
+                ProcessingState.idle: AudioProcessingState.idle,
+                ProcessingState.loading: AudioProcessingState.loading,
+                ProcessingState.buffering: AudioProcessingState.buffering,
+                ProcessingState.ready: AudioProcessingState.ready,
+                ProcessingState.completed: AudioProcessingState.completed,
+              }[_audio.processingState]!,
         playing: playing,
-        updatePosition: _audio.position,
-        bufferedPosition: _audio.bufferedPosition,
+        updatePosition: preparing.value ? Duration.zero : _audio.position,
+        bufferedPosition: preparing.value ? Duration.zero : _audio.bufferedPosition,
         speed: _audio.speed,
         queueIndex: _index < 0 ? null : _index,
         shuffleMode: _shuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,
@@ -375,8 +502,13 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
     );
   }
 
-  Future<void> _requeueUpcoming() async {
-    if (_index < 0 || _fading) return;
+  /// One at a time, or two calls close together would both add the next song.
+  Future<void> _requeueUpcoming() => _requeues = _requeues
+      .then((_) => _requeueNow().timeout(_requeueTimeout))
+      .catchError((Object error) => debugPrint('Could not queue next song: $error'));
+
+  Future<void> _requeueNow() async {
+    if (_index < 0 || _fading || preparing.value) return;
     try {
       if (_audio.sequence.length > 1) await _audio.removeAudioSourceAt(1);
     } catch (error) {
@@ -389,8 +521,9 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
       await _prepareStandby();
       return;
     }
+    _prepareAhead();
     final next = _nextIndex(_index);
-    final source = next == null ? null : _sourceFor(_order[next]);
+    final source = _preparedSource(next);
     if (source == null) return;
     try {
       await _audio.addAudioSource(source);
@@ -403,6 +536,7 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> play() async {
     if (_index < 0) return;
+    _playOnceLoaded = true;
     if (_audio.processingState == ProcessingState.idle) {
       await _load(_index);
       return;
@@ -412,12 +546,20 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> pause() async {
+    _playOnceLoaded = false;
+    if (preparing.value) {
+      _generation++;
+      _setPreparing(false);
+      return;
+    }
     await _finishFadeNow();
     await _audio.pause();
   }
 
   @override
   Future<void> stop() async {
+    _generation++;
+    _setPreparing(false);
     _cancelFade();
     await _other.stop();
     await _audio.stop();
@@ -444,11 +586,11 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> skipToPrevious() async {
-    if (_audio.position > _restartThreshold || _index <= 0) {
+    if (!preparing.value && (_audio.position > _restartThreshold || _index <= 0)) {
       await seek(Duration.zero);
       return;
     }
-    await _load(_index - 1);
+    await _load(max(0, _index - 1));
   }
 
   @override
@@ -556,6 +698,7 @@ class AuxPlayer extends BaseAudioHandler with SeekHandler {
 
   Future<void> reset() async {
     _generation++;
+    _setPreparing(false);
     _cancelFade();
     _gaplessNext = null;
     _standbyIndex = null;

@@ -114,6 +114,7 @@ class AuxSettings extends ChangeNotifier {
   int _crossfadeSeconds = 0;
   bool _volumeLevelling = true;
   int _loudness = defaultLoudness;
+  bool _mixInDiscover = true;
   int _accent = defaultAccent;
 
   List<TabSpec> get tabs => List.unmodifiable(_tabs);
@@ -131,10 +132,13 @@ class AuxSettings extends ChangeNotifier {
   int get shrinkAboveKbps => (_downloadQuality * shrinkThreshold).round();
 
   int encodingFor(Song song) =>
-      _downloadQuality == originalQuality || song.sourceKbps < shrinkAboveKbps ? originalQuality : _downloadQuality;
+      _downloadQuality == originalQuality || song.isYoutube || song.sourceKbps < shrinkAboveKbps
+      ? originalQuality
+      : _downloadQuality;
   int get crossfadeSeconds => _crossfadeSeconds;
   bool get volumeLevelling => _volumeLevelling;
   int get loudness => _loudness;
+  bool get mixInDiscover => _mixInDiscover;
 
   static Future<AuxSettings> load() async {
     SharedPreferences? prefs;
@@ -188,6 +192,7 @@ class AuxSettings extends ChangeNotifier {
     _crossfadeSeconds = (json['crossfadeSeconds'] as num?)?.toInt() ?? _crossfadeSeconds;
     _volumeLevelling = json['volumeLevelling'] as bool? ?? _volumeLevelling;
     _loudness = (json['loudness'] as num?)?.toInt() ?? _loudness;
+    _mixInDiscover = json['mixInDiscover'] as bool? ?? _mixInDiscover;
     if (version < _downloadLimitSchemaVersion && _downloadLimitBytes == unlimited) {
       _downloadLimitBytes = defaultDownloadLimit;
     }
@@ -213,6 +218,7 @@ class AuxSettings extends ChangeNotifier {
       'crossfadeSeconds': _crossfadeSeconds,
       'volumeLevelling': _volumeLevelling,
       'loudness': _loudness,
+      'mixInDiscover': _mixInDiscover,
     };
     _prefs?.setString(_storageKey, jsonEncode(json));
   }
@@ -284,6 +290,11 @@ class AuxSettings extends ChangeNotifier {
 
   void setLoudness(int lufs) {
     _loudness = lufs;
+    _changed();
+  }
+
+  void setMixInDiscover(bool value) {
+    _mixInDiscover = value;
     _changed();
   }
 

@@ -3,7 +3,7 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
-    location ~ ^/(rest|auth|api)/ {
+    location ~ ^/(rest|auth|api|discover)/ {
         proxy_pass ${NAVIDROME_URL};
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;

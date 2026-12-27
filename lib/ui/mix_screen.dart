@@ -9,6 +9,7 @@ import '../download_sync.dart';
 import '../downloads.dart';
 import '../mixes.dart';
 import 'cards.dart';
+import 'playlist_picker.dart';
 import 'playlists_tab.dart';
 import 'song_selection.dart';
 import 'widgets.dart';
@@ -20,10 +21,7 @@ Future<void> openMix(
   bool shuffle = false,
   String? mixId,
   bool autoplay = true,
-}) => pushPage(
-  context,
-  MixScreen(title: title, load: load, shuffle: shuffle, mixId: mixId, autoplay: autoplay),
-);
+}) => pushPage(context, MixScreen(title: title, load: load, shuffle: shuffle, mixId: mixId, autoplay: autoplay));
 
 class MixScreen extends StatefulWidget {
   const MixScreen({
@@ -67,12 +65,16 @@ class _MixScreenState extends State<MixScreen> {
 
   Future<void> _save(List<Song> songs) async {
     final state = AuxScope.read(context);
-    final name = await askForText(context, title: 'Save as playlist', label: 'Name', initial: widget.title);
+    final name = await askForText(
+      context,
+      title: 'Save as playlist',
+      label: 'Name',
+      initial: widget.title,
+      note: savedFirstNote(songs),
+    );
     if (name == null || name.isEmpty) return;
     try {
-      await state.client.createPlaylist(name, songIds: songs.map((song) => song.id).toList());
-      state.libraryChanged();
-      if (mounted) showMessage(context, 'Saved $name');
+      await state.createPlaylist(name, songs);
     } catch (error) {
       if (mounted) showError(context, error);
     }

@@ -121,7 +121,19 @@ class NowPlayingScreen extends StatelessWidget {
                             ],
                           ),
                         ),
-                        if (state.online && !song.isRadio)
+                        if (state.online && song.isYoutube)
+                          IconButton(
+                            icon: const Icon(Icons.library_add),
+                            tooltip: 'Save to library',
+                            onPressed: () async {
+                              try {
+                                await state.saveToLibrary([song]);
+                              } catch (error) {
+                                if (context.mounted) showError(context, error);
+                              }
+                            },
+                          ),
+                        if (state.online && song.inLibrary)
                           IconButton(
                             icon: Icon(song.starred ? Icons.favorite : Icons.favorite_border),
                             tooltip: song.starred ? 'Unfavorite' : 'Favorite',
@@ -274,7 +286,7 @@ class _Controls extends StatelessWidget {
               child: FilledButton(
                 style: FilledButton.styleFrom(shape: const CircleBorder(), padding: EdgeInsets.zero),
                 onPressed: playing ? player.pause : player.play,
-                child: Icon(playing ? Icons.pause : Icons.play_arrow, size: 40),
+                child: PlayPauseIcon(playing: playing, size: 40),
               ),
             ),
             IconButton(icon: const Icon(Icons.skip_next), iconSize: 36, tooltip: 'Next', onPressed: player.skipToNext),

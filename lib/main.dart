@@ -21,6 +21,8 @@ import 'ui/window_frame.dart';
 
 const appName = 'Aux';
 
+final messengerKey = GlobalKey<ScaffoldMessengerState>();
+
 bool get _hasSystemMediaSession =>
     kIsWeb ||
     defaultTargetPlatform == TargetPlatform.android ||
@@ -53,6 +55,7 @@ Future<void> main() async {
     );
   }
   final state = AppState(player: player, downloads: downloads, settings: settings);
+  state.notices.listen((text) => messengerKey.currentState?.showSnackBar(SnackBar(content: Text(text))));
   runApp(AuxApp(state: state));
   await state.restore();
   WidgetBridge(state).start();
@@ -85,6 +88,7 @@ class AuxApp extends StatelessWidget {
           darkTheme: auxTheme(seed: state.settings.accent),
           themeMode: state.settings.themeMode,
           navigatorKey: rootNavigatorKey,
+          scaffoldMessengerKey: messengerKey,
           builder: (context, child) => WindowFrame(
             child: MouseBackListener(
               child: UiScaleCanvas(percent: UiScale.standard.defaultPercent, child: child!),

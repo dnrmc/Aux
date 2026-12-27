@@ -79,6 +79,7 @@ class DownloadSync extends ChangeNotifier {
             final mix = mixes.where((candidate) => candidate.id == mixId).firstOrNull;
             if (mix == null) continue;
             final songs = await mix.load();
+            if (songs.isEmpty) continue;
             changes += await downloads.replaceSongs(id, songs, playlist: mixPlaylist(mixId, mix.title, songs));
           }
         } on NavidromeException catch (error) {

@@ -186,7 +186,13 @@ class PlaylistCard extends StatelessWidget {
   );
 }
 
-Future<String?> askForText(BuildContext context, {required String title, required String label, String initial = ''}) {
+Future<String?> askForText(
+  BuildContext context, {
+  required String title,
+  required String label,
+  String initial = '',
+  String? note,
+}) {
   final controller = TextEditingController(text: initial);
   return showDialog<String>(
     context: context,
@@ -195,7 +201,7 @@ Future<String?> askForText(BuildContext context, {required String title, require
       content: TextField(
         controller: controller,
         autofocus: true,
-        decoration: InputDecoration(labelText: label),
+        decoration: InputDecoration(labelText: label, helperText: note, helperMaxLines: 3),
         onSubmitted: (value) => Navigator.pop(context, value.trim()),
       ),
       actions: [

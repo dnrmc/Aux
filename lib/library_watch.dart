@@ -48,7 +48,9 @@ class LibraryWatch with WidgetsBindingObserver {
     if (_checking || !_active || !app.online) return;
     _checking = true;
     try {
-      final fingerprint = await app.client.libraryFingerprint();
+      final client = app.client;
+      if (await client.findDiscover() && app.online) app.libraryChanged();
+      final fingerprint = await client.libraryFingerprint();
       final changedHere = app.libraryVersion != _seenVersion;
       final changedElsewhere = _fingerprint != null && fingerprint != _fingerprint;
       _fingerprint = fingerprint;

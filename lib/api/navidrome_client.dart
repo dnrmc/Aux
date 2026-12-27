@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 
+import 'discover_client.dart';
 import 'models.dart';
 import 'smart_rules.dart';
 
@@ -32,14 +34,18 @@ class NavidromeClient {
   static const _clientName = 'Aux';
   static const _albumPageSize = 100;
   static const _searchResultCount = 40;
+  static const _searchSongCount = 200;
   static const _authHeader = 'x-nd-authorization';
   static const _wrongCredentialsCode = 40;
   static const _saltLength = 16;
+  static final _webCoverSize = RegExp(r'/\d+x\d+-');
   static const _noNativeApiStatuses = {404, 405, 501};
 
   final Credentials credentials;
   final bool supportsNative;
   final http.Client _http;
+  DiscoverClient? discover;
+  bool mixInDiscover = true;
   String _jwt;
   String _salt;
   String _token;
@@ -122,23 +128,46 @@ class NavidromeClient {
     'f': 'json',
   };
 
-  Uri _restUri(String method, [Map<String, Object?> params = const {}]) {
+  bool _discoverUnknown = true;
+
+  /// True when this found the service just now. Asks again only as long as there was no clear answer.
+  Future<bool> findDiscover() async {
+    if (!_discoverUnknown) return false;
+    try {
+      discover = await DiscoverClient.find(_discoverUri, _http);
+      _discoverUnknown = false;
+    } catch (error) {
+      debugPrint('Looking for the discover service: $error');
+    }
+    return discover != null;
+  }
+
+  Uri _discoverUri(String path, [Map<String, Object?> params = const {}]) => _signedUri('discover/$path', params);
+
+  Uri _restUri(String method, [Map<String, Object?> params = const {}]) => _signedUri('rest/$method', params);
+
+  Uri _signedUri(String path, Map<String, Object?> params) {
     final query = <String, dynamic>{..._authParams};
     params.forEach((key, value) {
       if (value == null) return;
       query[key] = value is List ? value.map((item) => '$item').toList() : '$value';
     });
-    return _base.replace(path: '${_base.path}/rest/$method', queryParameters: query);
+    return _base.replace(path: '${_base.path}/$path', queryParameters: query);
   }
 
-  Uri streamUri(String songId, {int? maxBitRate}) =>
-      _restUri('stream', {'id': songId, 'maxBitRate': ?maxBitRate, if (maxBitRate != null) 'format': 'mp3'});
+  Uri streamUri(String songId, {int? maxBitRate}) => isYoutubeId(songId)
+      ? _discoverUri('songs/$songId/stream')
+      : _restUri('stream', {'id': songId, 'maxBitRate': ?maxBitRate, if (maxBitRate != null) 'format': 'mp3'});
 
-  Uri downloadUri(String songId, {int? opusKbps}) => opusKbps == null
+  Uri downloadUri(String songId, {int? opusKbps}) => isYoutubeId(songId)
+      ? streamUri(songId)
+      : opusKbps == null
       ? _restUri('download', {'id': songId})
       : _restUri('stream', {'id': songId, 'format': 'opus', 'maxBitRate': opusKbps});
 
-  Uri coverUri(String? coverArtId, {int size = 300}) => _restUri('getCoverArt', {'id': coverArtId ?? '', 'size': size});
+  Uri coverUri(String? coverArtId, {int size = 300}) => coverArtId != null && coverArtId.startsWith('https://')
+      ? Uri.parse(coverArtId.replaceFirst(_webCoverSize, '/${size}x$size-'))
+      : _restUri('getCoverArt', {'id': coverArtId ?? '', 'size': size});
 
   Future<Map<String, dynamic>> _rest(String method, [Map<String, Object?> params = const {}]) async {
     final response = await _http.get(_restUri(method, params));
@@ -210,6 +239,8 @@ class NavidromeClient {
   }
 
   Future<(Album, List<Song>)> album(String id) async {
+    final discover = this.discover;
+    if (isYoutubeId(id) && discover != null) return discover.album(id);
     final body = await _rest('getAlbum', {'id': id});
     final json = body['album'] as Map<String, dynamic>;
     return (Album.fromJson(json), _list(json['song']).map(Song.fromJson).toList());
@@ -230,7 +261,7 @@ class NavidromeClient {
       'query': query,
       'artistCount': _searchResultCount,
       'albumCount': _searchResultCount,
-      'songCount': _searchResultCount,
+      'songCount': _searchSongCount,
     });
     final result = (body['searchResult3'] as Map<String, dynamic>?) ?? const {};
     return SearchResults(
@@ -290,9 +321,9 @@ class NavidromeClient {
       _rest('getPlaylists'),
       _rest('getScanStatus').catchError((Object _) => <String, dynamic>{}),
     ]);
-    final playlists = _list((results[0]['playlists'] as Map?)?['playlist'])
-        .map((item) => '${item['id']}:${item['name']}:${item['songCount']}:${item['changed']}')
-        .join('|');
+    final playlists = _list(
+      (results[0]['playlists'] as Map?)?['playlist'],
+    ).map((item) => '${item['id']}:${item['name']}:${item['songCount']}:${item['changed']}').join('|');
     final scan = results[1]['scanStatus'] as Map?;
     final library = scan == null
         ? (await albums(type: 'newest', size: 1)).map((album) => album.id).join()

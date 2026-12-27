@@ -13,6 +13,10 @@ const _radioGenre = 40;
 const _similarArtistCount = 12;
 const _similarArtistGenres = 2;
 const _albumsPerGenre = 100;
+const _youtubePicks = 25;
+const _youtubeSeeds = 5;
+const _youtubeMixSeeds = 8;
+const _youtubePatience = Duration(seconds: 6);
 const _genericGenres = {'', 'music', 'other', 'unknown', 'misc', 'various'};
 
 class Mix {
@@ -115,8 +119,10 @@ Future<List<Mix>> buildMixes(NavidromeClient client) async {
         subtitle: '${genres[index].songs} songs to pick from',
         icon: Icons.graphic_eq,
         covers: covers(5 + index),
-        load: () => client.randomSongs(size: _genreMixSize, genre: genres[index].name),
-        shuffle: false,
+        load: () async {
+          final songs = await client.randomSongs(size: _genreMixSize, genre: genres[index].name);
+          return withoutDoubles(songs, await _similarOnYoutube(client, songs));
+        },
       ),
   ];
 }
@@ -129,16 +135,67 @@ List<Song> _unique(Iterable<Song> songs) {
   ];
 }
 
+final _artistSeparator = RegExp(r'[,/;&•]');
+
+/// The same song has a different id on YouTube and often an artist or a "(Official Video)" in its title.
+String _songKey(Song song) {
+  final dash = song.title.indexOf(' - ');
+  final artist = dash > 0 ? song.title.substring(0, dash) : song.artist.split(_artistSeparator).first;
+  final title = dash > 0 ? song.title.substring(dash + 3) : song.title;
+  String plain(String text) => text
+      .toLowerCase()
+      .replaceAll(RegExp(r'[(\[].*?[)\]]'), '')
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+  return '${plain(artist)}|${plain(title)}';
+}
+
+Future<List<Song>> _similarOnYoutube(
+  NavidromeClient client,
+  Iterable<Song> seeds, {
+  int count = _youtubePicks,
+  int maxSeeds = _youtubeSeeds,
+}) async {
+  final discover = client.discover;
+  final wanted = client.mixInDiscover ? seeds : seeds.where((song) => song.isYoutube);
+  if (discover == null) return [];
+  final picked = (wanted.toList()..shuffle(Random())).take(maxSeeds).toList();
+  final found = await Future.wait(
+    picked.map((seed) => discover.similarTo(seed).timeout(_youtubePatience).catchError((Object _) => <Song>[])),
+  );
+  return takeTurns(found, known: [...seeds, ...?_cachedHistory?.songs.values], count: count);
+}
+
+/// Takes one song from each list in turn, leaving out what is already known.
+List<Song> takeTurns(List<List<Song>> lists, {Iterable<Song> known = const [], required int count}) {
+  final seen = known.map(_songKey).toSet();
+  final longest = lists.fold(0, (length, list) => max(length, list.length));
+  return [
+    for (var index = 0; index < longest; index++)
+      for (final list in lists)
+        if (index < list.length && seen.add(_songKey(list[index]))) list[index],
+  ].take(count).toList();
+}
+
+/// Library songs first, so a song that is in both is played from the library.
+List<Song> withoutDoubles(Iterable<Song> library, Iterable<Song> youtube) {
+  final own = _unique(library);
+  final seen = own.map(_songKey).toSet();
+  return [
+    ...own,
+    for (final song in youtube)
+      if (seen.add(_songKey(song))) song,
+  ];
+}
+
 Future<List<Song>> songRadio(NavidromeClient client, Song seed) async {
+  final youtube = _similarOnYoutube(client, [seed], count: seed.isYoutube ? _mixSize : _youtubePicks);
   final results = await Future.wait([
-    client.similarSongs(seed.id, count: _radioSimilar).catchError((_) => <Song>[]),
-    _meaningfulGenre(seed.genre)
-        ? client.randomSongs(size: _radioGenre, genre: seed.genre).catchError((_) => <Song>[])
-        : Future.value(<Song>[]),
+    if (seed.inLibrary) client.similarSongs(seed.id, count: _radioSimilar).catchError((_) => <Song>[]),
+    if (_meaningfulGenre(seed.genre))
+      client.randomSongs(size: _radioGenre, genre: seed.genre).catchError((_) => <Song>[]),
   ]);
-  final rest = _unique(results.expand((songs) => songs)).where((song) => song.id != seed.id).toList()
-    ..shuffle(Random());
-  return [seed, ...rest];
+  final songs = withoutDoubles([seed, ...results.expand((songs) => songs)], await youtube);
+  return [seed, ...songs.skip(1).toList()..shuffle(Random())];
 }
 
 Future<List<String>> artistGenres(NavidromeClient client, List<Album> albums) async {
@@ -150,13 +207,14 @@ Future<List<String>> artistGenres(NavidromeClient client, List<Album> albums) as
   return ranked;
 }
 
-Future<List<Song>> artistRadio(NavidromeClient client, String artistId, List<Album> albums) async {
+Future<List<Song>> artistRadio(NavidromeClient client, Artist artist, List<Album> albums) async {
+  final youtube = _similarOnYoutube(client, [Song(id: '', title: '', artist: artist.name)]);
   final genres = await artistGenres(client, albums);
   final results = await Future.wait([
-    client.similarSongs(artistId, count: _radioSimilar).catchError((_) => <Song>[]),
+    client.similarSongs(artist.id, count: _radioSimilar).catchError((_) => <Song>[]),
     if (genres.isNotEmpty) client.randomSongs(size: _radioGenre, genre: genres.first).catchError((_) => <Song>[]),
   ]);
-  return _unique(results.expand((songs) => songs)).toList()..shuffle(Random());
+  return withoutDoubles(results.expand((songs) => songs), await youtube)..shuffle(Random());
 }
 
 Future<List<Artist>> similarArtists(NavidromeClient client, String artistId, List<Album> albums) async {
@@ -194,13 +252,15 @@ Future<List<Song>> collectionRadio(NavidromeClient client, List<Song> songs) asy
     if (_meaningfulGenre(song.genre)) counts[song.genre] = (counts[song.genre] ?? 0) + 1;
   }
   final genres = (counts.keys.toList()..sort((a, b) => counts[b]!.compareTo(counts[a]!))).take(_collectionGenres);
+  final youtube = _similarOnYoutube(client, shuffled);
   final results = await Future.wait([
-    for (final seed in shuffled.take(_collectionSeeds))
+    for (final seed in shuffled.where((song) => song.inLibrary).take(_collectionSeeds))
       client.similarSongs(seed.id, count: _collectionSimilar).catchError((_) => <Song>[]),
     for (final genre in genres)
       client.randomSongs(size: _collectionGenreSongs, genre: genre).catchError((_) => <Song>[]),
   ]);
-  return _unique([...shuffled.take(_collectionPicks), ...results.expand((list) => list)]).toList()..shuffle(random);
+  return withoutDoubles([...shuffled.take(_collectionPicks), ...results.expand((list) => list)], await youtube)
+    ..shuffle(random);
 }
 
 const _historyPlays = 5000;
@@ -250,6 +310,25 @@ Future<List<Mix>> _personalMixes(NavidromeClient client) async {
   final history = await listeningHistory(client);
   final mixes = <Mix>[];
 
+  final discover = client.discover;
+  if (discover != null && client.mixInDiscover && history.songs.isNotEmpty) {
+    final counts = <String, int>{};
+    for (final play in history.plays) {
+      counts[play.songId] = (counts[play.songId] ?? 0) + 1;
+    }
+    final favorites = _topSongs(counts, history.songs, _mixSize);
+    mixes.add(
+      Mix(
+        id: 'new-to-you',
+        title: 'New to you',
+        subtitle: 'From ${discover.source}, close to what you play',
+        icon: Icons.auto_awesome,
+        covers: coversOf(List.of(favorites)..shuffle(Random())),
+        load: () => _similarOnYoutube(client, favorites, count: _mixSize, maxSeeds: _youtubeMixSeeds),
+      ),
+    );
+  }
+
   final today = DateTime.now().weekday;
   final weekdayCounts = <String, int>{};
   for (final play in history.plays) {
@@ -267,6 +346,7 @@ Future<List<Mix>> _personalMixes(NavidromeClient client) async {
         covers: coversOf(_topSongs(weekdayCounts, history.songs, _previewSongs)),
         load: () async {
           final played = _topSongs(weekdayCounts, history.songs, _weekdayPlayed);
+          final youtube = _similarOnYoutube(client, played);
           final genres = <String, int>{};
           for (final song in played) {
             if (_meaningfulGenre(song.genre)) genres[song.genre] = (genres[song.genre] ?? 0) + 1;
@@ -275,7 +355,7 @@ Future<List<Mix>> _personalMixes(NavidromeClient client) async {
               ? null
               : (genres.keys.toList()..sort((a, b) => genres[b]!.compareTo(genres[a]!))).first;
           final fresh = topGenre == null ? <Song>[] : await client.randomSongs(size: _weekdayFresh, genre: topGenre);
-          return _unique([...played, ...fresh]).toList();
+          return withoutDoubles([...played, ...fresh], await youtube);
         },
       ),
     );
@@ -319,13 +399,14 @@ Future<List<Mix>> _personalMixes(NavidromeClient client) async {
         icon: Icons.wb_sunny_outlined,
         covers: coversOf(played),
         load: () async {
+          final youtube = _similarOnYoutube(client, played);
           final perSpelling = (_dailyMixFresh / spellingsForGenre.length).ceil();
           final fresh = await Future.wait(
             spellingsForGenre.map(
               (name) => client.randomSongs(size: perSpelling, genre: name).catchError((_) => <Song>[]),
             ),
           );
-          return _unique([...played, ...fresh.expand((songs) => songs)]).toList();
+          return withoutDoubles([...played, ...fresh.expand((songs) => songs)], await youtube);
         },
       ),
     );

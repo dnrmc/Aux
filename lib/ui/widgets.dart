@@ -76,6 +76,7 @@ class CoverArt extends StatelessWidget {
               fit: BoxFit.cover,
               cacheWidth: pixels,
               gaplessPlayback: true,
+              webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
               errorBuilder: (context, error, stack) => placeholder,
             ),
     );
@@ -160,6 +161,7 @@ class SongTile extends StatelessWidget {
               )
             : CoverArt(song.coverArt);
         final badges = [
+          if (song.isYoutube) Icon(Icons.smart_display_outlined, size: 16, color: theme.colorScheme.onSurfaceVariant),
           if (state.downloads.isDownloaded(song.id))
             Icon(Icons.download_done, size: 16, color: theme.colorScheme.primary),
           if (song.starred) Icon(Icons.favorite, size: 16, color: theme.colorScheme.primary),
@@ -328,12 +330,14 @@ Future<void> showSongActions(
         'Start radio',
         () => openMix(context, title: '${song.title} radio', load: () => songRadio(state.client, song)),
       ),
+      if (song.isYoutube) SongAction(Icons.library_add, 'Save to library', () => state.saveToLibrary([song])),
       SongAction(Icons.playlist_add, 'Add to playlist', () => addSongsToPlaylist(context, [song])),
-      SongAction(
-        song.starred ? Icons.favorite : Icons.favorite_border,
-        song.starred ? 'Unfavorite' : 'Favorite',
-        () async => state.toggleStar(song),
-      ),
+      if (song.inLibrary)
+        SongAction(
+          song.starred ? Icons.favorite : Icons.favorite_border,
+          song.starred ? 'Unfavorite' : 'Favorite',
+          () async => state.toggleStar(song),
+        ),
       if (state.downloads.supported && !state.downloads.isDownloaded(song.id))
         SongAction(Icons.download, 'Download', () async => state.downloads.enqueue([song])),
       if (song.albumId != null)
@@ -387,6 +391,32 @@ Future<void> showSongActions(
   }
 }
 
+/// The play or pause icon, with a ring around it while a song from YouTube is being fetched.
+class PlayPauseIcon extends StatelessWidget {
+  const PlayPauseIcon({super.key, required this.playing, this.size = 24});
+
+  static const _ringRoom = 12.0;
+
+  final bool playing;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: AuxScope.of(context).player.preparing,
+    builder: (context, preparing, _) => Stack(
+      alignment: Alignment.center,
+      children: [
+        Icon(playing ? Icons.pause : Icons.play_arrow, size: size),
+        if (preparing)
+          SizedBox.square(
+            dimension: size + _ringRoom,
+            child: CircularProgressIndicator(strokeWidth: 2, color: IconTheme.of(context).color),
+          ),
+      ],
+    ),
+  );
+}
+
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
 
@@ -411,9 +441,16 @@ class MiniPlayer extends StatelessWidget {
                   builder: (context, snapshot) {
                     final position = snapshot.data?.inMilliseconds ?? 0;
                     final total = song.duration * 1000;
-                    return LinearProgressIndicator(
-                      value: song.isRadio ? 1 : (total > 0 ? (position / total).clamp(0, 1) : 0),
-                      minHeight: 2,
+                    return ValueListenableBuilder<bool>(
+                      valueListenable: player.preparing,
+                      builder: (context, preparing, _) => LinearProgressIndicator(
+                        value: preparing
+                            ? null
+                            : song.isRadio
+                            ? 1
+                            : (total > 0 ? (position / total).clamp(0, 1) : 0),
+                        minHeight: 2,
+                      ),
                     );
                   },
                 ),

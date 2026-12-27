@@ -192,7 +192,7 @@ void showArtistMenu(BuildContext context, Artist artist, Offset? position) {
         () => openMix(
           context,
           title: '${artist.name} radio',
-          load: () async => artistRadio(client, artist.id, await albums()),
+          load: () async => artistRadio(client, artist, await albums()),
         ),
       ),
       SongAction(Icons.queue_music, 'Add to queue', () async => state.player.addToQueue(await songs())),
@@ -227,6 +227,8 @@ void showAlbumMenu(BuildContext context, Album album, Offset? position) {
         () => openMix(context, title: '${album.name} radio', load: () async => collectionRadio(client, await songs())),
       ),
       SongAction(Icons.queue_music, 'Add to queue', () async => state.player.addToQueue(await songs())),
+      if (album.isYoutube)
+        SongAction(Icons.library_add, 'Save to library', () async => state.saveToLibrary(await songs())),
       SongAction(Icons.playlist_add, 'Add to playlist', () async {
         final list = await songs();
         if (context.mounted) await addSongsToPlaylist(context, list);

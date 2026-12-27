@@ -156,10 +156,17 @@ class AlbumTile extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        trailing: IconButton(
-          icon: const Icon(Icons.more_vert),
-          tooltip: 'More',
-          onPressed: () => showAlbumMenu(context, album, null),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (album.isYoutube)
+              Icon(Icons.smart_display_outlined, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            IconButton(
+              icon: const Icon(Icons.more_vert),
+              tooltip: 'More',
+              onPressed: () => showAlbumMenu(context, album, null),
+            ),
+          ],
         ),
         onTap: () => openAlbum(context, album.id),
       ),

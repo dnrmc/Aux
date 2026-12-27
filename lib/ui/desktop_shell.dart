@@ -299,7 +299,7 @@ class DesktopHeader extends StatelessWidget {
               child: TextField(
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  hintText: 'Search your library',
+                  hintText: 'Songs, albums, artists',
                   prefixIcon: const Icon(Icons.search),
                   isDense: true,
                   filled: true,
@@ -442,9 +442,7 @@ class _SidebarPlaylistsState extends State<_SidebarPlaylists> {
   Future<void> _drop(Playlist playlist, Song song) async {
     final state = AuxScope.read(context);
     try {
-      await state.client.addToPlaylist(playlist.id, [song.id]);
-      state.libraryChanged();
-      if (mounted) showMessage(context, 'Added to ${playlist.name}');
+      await state.addToPlaylist(playlist.id, playlist.name, [song]);
     } catch (error) {
       if (mounted) showError(context, error);
     }
@@ -629,7 +627,19 @@ class _NowPlayingInfo extends StatelessWidget {
                 ],
               ),
             ),
-            if (state.online && !song.isRadio)
+            if (state.online && song.isYoutube)
+              IconButton(
+                icon: const Icon(Icons.library_add),
+                tooltip: 'Save to library',
+                onPressed: () async {
+                  try {
+                    await state.saveToLibrary([song]);
+                  } catch (error) {
+                    if (context.mounted) showError(context, error);
+                  }
+                },
+              ),
+            if (state.online && song.inLibrary)
               IconButton(
                 icon: Icon(song.starred ? Icons.favorite : Icons.favorite_border),
                 color: song.starred ? theme.colorScheme.primary : null,
@@ -677,7 +687,7 @@ class _TransportControls extends StatelessWidget {
                   dimension: _playButtonSize,
                   child: IconButton.filled(
                     padding: EdgeInsets.zero,
-                    icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+                    icon: PlayPauseIcon(playing: playing),
                     tooltip: playing ? 'Pause (Space)' : 'Play (Space)',
                     onPressed: playing ? player.pause : player.play,
                   ),

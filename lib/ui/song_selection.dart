@@ -106,7 +106,10 @@ class SongSelectionScope extends InheritedNotifier<SongSelection> {
 List<SelectionAction> commonSelectionActions(BuildContext context, List<Song> songs, List<int> positions) {
   final state = AuxScope.read(context);
   final chosen = [for (final position in positions) songs[position]];
+  final youtube = chosen.where((song) => song.isYoutube).toList();
   return [
+    if (state.online && youtube.isNotEmpty)
+      SelectionAction(Icons.library_add, 'Save to library', () => state.saveToLibrary(youtube)),
     if (state.online) SelectionAction(Icons.playlist_add, 'Add to playlist', () => addSongsToPlaylist(context, chosen)),
     SelectionAction(Icons.queue_music, 'Add to queue', () => state.player.addToQueue(chosen)),
     SelectionAction(Icons.playlist_play, 'Play next', () => state.player.playNext(chosen)),

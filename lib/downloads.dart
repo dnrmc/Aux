@@ -57,6 +57,7 @@ class Downloads extends ChangeNotifier {
   static const _estimatedProgressCap = 0.95;
   static const _stallTimeout = Duration(seconds: 30);
   static const _maxAttempts = 3;
+  static const _maxYoutubeAttempts = 2;
   static const _etaWarmup = Duration(seconds: 5);
 
   final Directory? _root;
@@ -80,6 +81,7 @@ class Downloads extends ChangeNotifier {
   AuxSettings? _settings;
   int? _appliedQuality;
   NetworkWatch? _network;
+  void Function(String message)? onProblem;
 
   DownloadStatus get status => _status;
 
@@ -87,7 +89,9 @@ class Downloads extends ChangeNotifier {
 
   set client(NavidromeClient? value) {
     _client = value;
-    if (value != null) _applyQuality();
+    if (value == null) return;
+    _applyQuality();
+    _pump();
   }
 
   int encodedKbps(String songId) => _encoded[songId] ?? AuxSettings.originalQuality;
@@ -160,6 +164,7 @@ class Downloads extends ChangeNotifier {
 
   int _expectedSize(Song song) {
     final kbps = _targetKbps(song);
+    if (song.size == 0) return song.duration * song.bitRate * _bytesPerKbpsSecond;
     return kbps == AuxSettings.originalQuality
         ? song.size
         : (song.duration * kbps * _bytesPerKbpsSecond * _opusOverhead).round();
@@ -205,15 +210,33 @@ class Downloads extends ChangeNotifier {
       _playlists[parsed.playlist.id] = parsed;
     }
     _standalone.addAll(List<String>.from(json['standalone'] as List? ?? const []));
+    for (final item in (json['queue'] as List? ?? const [])) {
+      final song = Song.fromJson(Map<String, dynamic>.from(item as Map));
+      if (_songs.containsKey(song.id) || _progress.containsKey(song.id)) continue;
+      _progress[song.id] = 0;
+      _queuedSongs[song.id] = song;
+      _pending.add(song);
+    }
   }
 
-  Future<void> _saveIndex() async {
+  Future<void> _saves = Future.value();
+
+  @visibleForTesting
+  Future<void> get settled => _saves;
+
+  /// One after the other: they all write the same temporary file.
+  Future<void> _saveIndex() => _saves = _saves
+      .then((_) => _writeIndex())
+      .catchError((Object error) => debugPrint('Could not save the download index: $error'));
+
+  Future<void> _writeIndex() async {
     if (!supported) return;
     final json = {
       'songs': _songs.values.map((song) => song.toJson()).toList(),
       'playlists': _playlists.values.map((playlist) => playlist.toJson()).toList(),
       'standalone': _standalone.toList(),
       'encoded': _encoded,
+      'queue': [..._active.values, ..._pending].map((song) => song.toJson()).toList(),
     };
     final temp = File('${_index.path}.tmp');
     await temp.writeAsString(jsonEncode(json));
@@ -253,6 +276,7 @@ class Downloads extends ChangeNotifier {
     _pending.removeAt(index);
     _progress.remove(songId);
     _queuedSongs.remove(songId);
+    _saveIndex();
     notifyListeners();
   }
 
@@ -262,6 +286,7 @@ class Downloads extends ChangeNotifier {
       _queuedSongs.remove(song.id);
     }
     _pending.clear();
+    _saveIndex();
     _setStatus(_running > 0 ? DownloadStatus.running : DownloadStatus.idle);
     notifyListeners();
   }
@@ -269,14 +294,14 @@ class Downloads extends ChangeNotifier {
   void enqueue(Iterable<Song> songs, {bool standalone = true}) {
     if (!supported) return;
     var marked = false;
-    for (final song in songs) {
+    for (final song in songs.where((song) => !song.isRadio)) {
       if (standalone) marked = _standalone.add(song.id) || marked;
       if (_songs.containsKey(song.id) || _progress.containsKey(song.id)) continue;
       _progress[song.id] = 0;
       _queuedSongs[song.id] = song;
       _pending.add(song);
     }
-    if (marked) _saveIndex();
+    if (marked || _pending.isNotEmpty) _saveIndex();
     notifyListeners();
     _pump();
   }
@@ -288,7 +313,7 @@ class Downloads extends ChangeNotifier {
   }) async {
     _playlists[playlist.id] = DownloadedPlaylist(
       playlist,
-      songs.map((song) => song.id).toList(),
+      songs.where((song) => !song.isRadio).map((song) => song.id).toList(),
       kind: kind,
       syncedAt: DateTime.now(),
     );
@@ -334,19 +359,25 @@ class Downloads extends ChangeNotifier {
       _setStatus(_running > 0 ? DownloadStatus.running : DownloadStatus.idle);
       return;
     }
+    // Offline: the queue waits, the client setter starts it again.
+    if (_client == null) return;
     if (_settings?.wifiOnlyDownloads == true && _network?.onWifi == false) {
       _setStatus(DownloadStatus.waitingForWifi);
       return;
     }
     while (_running < _parallelDownloads && _pending.isNotEmpty) {
-      final song = _pending.first;
+      // YouTube refuses an address that asks for many songs at once.
+      final youtubeBusy = _active.values.any((song) => song.isYoutube);
+      final index = _pending.indexWhere((song) => !youtubeBusy || !song.isYoutube);
+      if (index < 0) return;
+      final song = _pending[index];
       final limit = _settings?.downloadLimitBytes ?? AuxSettings.unlimited;
       final expected = _expectedSize(song);
       if (limit != AuxSettings.unlimited && _usedBytes + _reservedBytes + expected > limit) {
         _setStatus(DownloadStatus.storageFull);
         return;
       }
-      _pending.removeAt(0);
+      _pending.removeAt(index);
       _reservedBytes += expected;
       _active[song.id] = song;
       _running++;
@@ -355,6 +386,7 @@ class Downloads extends ChangeNotifier {
         _running--;
         _active.remove(song.id);
         _reservedBytes -= expected;
+        _saveIndex();
         _pump();
       });
     }
@@ -376,6 +408,11 @@ class Downloads extends ChangeNotifier {
     final httpClient = http.Client();
     var retry = false;
     try {
+      if (song.isYoutube) {
+        final discover = api.discover;
+        if (discover == null) throw StateError('YouTube is not available');
+        await discover.waitUntilReady(song.id);
+      }
       final response = await httpClient
           .send(http.Request('GET', api.downloadUri(song.id, opusKbps: transcode ? kbps : null)))
           .timeout(_stallTimeout);
@@ -422,7 +459,11 @@ class Downloads extends ChangeNotifier {
       if (await partial.exists()) await partial.delete();
       final attempts = (_attempts[song.id] ?? 0) + 1;
       _attempts[song.id] = attempts;
-      retry = attempts < _maxAttempts && generation == _generation;
+      final most = song.isYoutube ? _maxYoutubeAttempts : _maxAttempts;
+      retry = attempts < most && generation == _generation;
+      if (!retry && generation == _generation && _standalone.contains(song.id)) {
+        onProblem?.call('Could not download ${song.title}');
+      }
     } finally {
       httpClient.close();
       if (retry) {

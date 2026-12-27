@@ -258,6 +258,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     if (picked != null) settings.setMobileBitrate(picked);
                   },
                 ),
+                if (state.online && state.client.discover != null)
+                  SwitchListTile(
+                    secondary: const Icon(Icons.auto_awesome),
+                    title: const Text('Find new music in mixes and radio'),
+                    subtitle: Text('Adds similar songs from ${state.client.discover!.source}'),
+                    value: settings.mixInDiscover,
+                    onChanged: settings.setMixInDiscover,
+                  ),
                 const SectionHeading('Look and layout'),
                 ListTile(
                   leading: const Icon(Icons.tune),

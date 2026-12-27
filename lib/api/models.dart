@@ -1,3 +1,7 @@
+const youtubeIdPrefix = 'yt-';
+
+bool isYoutubeId(String id) => id.startsWith(youtubeIdPrefix);
+
 class Song {
   const Song({
     required this.id,
@@ -40,6 +44,8 @@ class Song {
   final double? trackPeak;
 
   bool get isRadio => radioUrl != null;
+  bool get isYoutube => isYoutubeId(id);
+  bool get inLibrary => !isRadio && !isYoutube;
 
   static const _bitsPerByte = 8;
   static const _bitsPerKilobit = 1000;
@@ -163,6 +169,8 @@ class Album {
   final int? year;
   final bool starred;
   final String genre;
+
+  bool get isYoutube => isYoutubeId(id);
 
   factory Album.fromJson(Map<String, dynamic> json) => Album(
     id: json['id'] as String,
